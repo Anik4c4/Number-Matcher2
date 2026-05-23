@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Financial Reconciler</title>
+    <style>
+        :root { --bank: #2c3e50; --fwd: #2980b9; --success: #27ae60; --danger: #e74c3c; --reset: #95a5a6; --excel: #1D6F42; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f4f7f6; margin: 0; padding: 20px; }
+        .container { max-width: 1200px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        h2 { text-align: center; color: #333; border-bottom: 2px solid #eee; padding-bottom: 10px; margin-top: 0; }
+        
+        .paste-section { margin-bottom: 20px; }
+        .section-header { text-align: center; padding: 10px; color: white; border-radius: 5px; font-weight: bold; margin-bottom: 5px; background: #34495e; }
+        .instructions { font-size: 12px; color: #555; margin-bottom: 8px; text-align: center; font-weight: 500; }
+        
+        .paste-box { width: 100%; height: 200px; padding: 12px; border: 2px dashed #2980b9; border-radius: 6px; box-sizing: border-box; resize: none; font-size: 13px; font-family: monospace; background: #fcfcfc; transition: 0.3s; }
+        .paste-box:focus { border-color: var(--success); background: #fff; outline: none; }
+        
+        .actions { display: flex; gap: 10px; margin-bottom: 20px; }
+        button { flex: 1; padding: 12px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; color: white; transition: 0.3s; }
+        .btn-match { background: var(--success); font-size: 16px; }
+        .btn-export { background: var(--excel); font-size: 16px; }
+        .btn-reset { background: var(--reset); flex: 0.2; }
+        button:hover { opacity: 0.85; }
+
+        .result-container { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .res-card { border: 1px solid #ddd; border-radius: 8px; background: #fff; display: flex; flex-direction: column; }
+        .res-header { padding: 12px; background: #f8f9fa; border-bottom: 1px solid #ddd; font-weight: bold; }
+        
+        .scroll-box { max-height: 400px; overflow-y: auto; flex-grow: 1; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th { background: #eee; padding: 10px; text-align: left; position: sticky; top: 0; }
+        td { padding: 10px; border-bottom: 1px solid #f0f0f0; font-family: monospace; }
+        .matched-row { color: var(--success); }
+        .unmatched-row { color: var(--danger); }
+        .badge { padding: 2px 8px; border-radius: 10px; color: white; font-size: 11px; margin-left: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Financial Reconciliation Engine</h2>
+    
+    <div class="paste-section">
+        <div class="section-header"> ANIK ISLAM </div>
+        <div class="instructions">📋 PASTE ZONE </div>
+        <textarea id="masterPaste" class="paste-box" placeholder="[Bank_Col, Bank_Doc, Bank_Val, Fwd_Col, Fwd_Doc, Fwd_Val]"></textarea>
+    </div>
+
+    <div class="actions">
+        <button class="btn-match" onclick="reconcile()">🚀 START MATCHING</button>
+        <button class="btn-export" onclick="exportToSingleExcel()">📥 EXPORT ALL DATA</button>
+        <button class="btn-reset" onclick="resetAll()">🔄 RESET</button>
+    </div>
+
+    <div class="result-container">
+        <div class="res-card">
+            <div class="res-header">✅ Matched <span id="countMatch" class="badge" style="background:var(--success)">0</span></div>
+            <div class="scroll-box" id="matchOut"></div>
+        </div>
+        <div class="res-card">
+            <div class="res-header">❌ Unmatched <span id="countUnmatch" class="badge" style="background:var(--danger)">0</span></div>
+            <div class="scroll-box" id="unmatchOut"></div>
+        </div>
+    </div>
+</div>
+
+
+
+<script>
+    let matchedGlobal = [];
+    let unmatchedGlobal = { bank: [], fwd: [] };
+
+    function reconcile() {
+        const rawText = document.getElementById('masterPaste').value;
+        if (!rawText.trim()) {
+            return alert("দয়া করে ম্যাচ করার আগে এক্সেল ডাটা পেস্ট করুন!");
+        }
+
+        let bankPool = [];
+        let fwdPool = [];
+        
+        const lines = rawText.split('\n');
+
+        lines.forEach(line => {
+            if (!line.trim()) return;
+            
+            
+            const columns = line.split('\t');
+            
+            
+            if (columns.length >= 3) {
+                let bCol = columns[0] ? columns[0].trim() : "";
+                let bDoc = columns[1] ? columns[1].trim() : "";
+                let bValRaw = columns[2] ? columns[2].trim().replace(/,/g, '') : "";
+
+                
+                if (bCol && bValRaw && !bCol.toLowerCase().includes("collection") && !bValRaw.toLowerCase().includes("value")) {
+                    let bVal = parseFloat(bValRaw) || 0;
+                    if (bVal > 0) {
+                        bankPool.push({ c: bCol, d: bDoc || "-", v: bVal });
+                    }
+                }
+            }
+
+            
+            if (columns.length >= 6) {
+                let fCol = columns[3] ? columns[3].trim() : "";
+                let fDoc = columns[4] ? columns[4].trim() : "";
+                let fValRaw = columns[5] ? columns[5].trim().replace(/,/g, '') : "";
+
+                if (fCol && fValRaw && !fCol.toLowerCase().includes("collection") && !fValRaw.toLowerCase().includes("value")) {
+                    let fVal = parseFloat(fValRaw) || 0;
+                    if (fVal > 0) {
+                        fwdPool.push({ c: fCol, d: fDoc || "-", v: fVal });
+                    }
+                }
+            }
+        });
+
+        matchedGlobal = [];
+
+        
+        for (let i = bankPool.length - 1; i >= 0; i--) {
+            let bItem = bankPool[i];
+            let mIdx = fwdPool.findIndex(f => Math.abs(f.v - bItem.v) < 0.01);
+
+            if (mIdx !== -1) {
+                matchedGlobal.push({ bank: bItem, fwd: fwdPool[mIdx] });
+                bankPool.splice(i, 1);
+                fwdPool.splice(mIdx, 1);
+            }
+        }
+        
+        unmatchedGlobal = { bank: bankPool, fwd: fwdPool };
+        renderAll();
+    }
+
+    function renderAll() {
+        document.getElementById('countMatch').innerText = matchedGlobal.length;
+        let mHtml = `<table><tr><th>Bank Coll</th><th>Fwd Coll</th><th>Value</th></tr>`;
+        matchedGlobal.forEach(x => {
+            mHtml += `<tr class="matched-row"><td>${x.bank.c}</td><td>${x.fwd.c}</td><td>${x.bank.v.toLocaleString()}</td></tr>`;
+        });
+        document.getElementById('matchOut').innerHTML = mHtml + `</table>`;
+
+        document.getElementById('countUnmatch').innerText = unmatchedGlobal.bank.length + unmatchedGlobal.fwd.length;
+        let uHtml = `<table><tr><th>Source</th><th>Collection</th><th>Value</th></tr>`;
+        unmatchedGlobal.bank.forEach(x => uHtml += `<tr class="unmatched-row"><td>Bank</td><td>${x.c}</td><td>${x.v.toLocaleString()}</td></tr>`);
+        unmatchedGlobal.fwd.forEach(x => uHtml += `<tr class="unmatched-row"><td>Fwd</td><td>${x.c}</td><td>${x.v.toLocaleString()}</td></tr>`);
+        document.getElementById('unmatchOut').innerHTML = uHtml + `</table>`;
+    }
+
+    function exportToSingleExcel() {
+        if (matchedGlobal.length === 0 && unmatchedGlobal.bank.length === 0 && unmatchedGlobal.fwd.length === 0) {
+            return alert("No data to export! Please match first.");
+        }
+
+        let csv = "\uFEFF"; 
+        csv += "Status,Bank Collection,Bank Document,Bank Value,Fwd Collection,Fwd Document,Fwd Value,Difference\n";
+
+        matchedGlobal.forEach(x => {
+            csv += `MATCHED,"${x.bank.c}","${x.bank.d}",${x.bank.v},"${x.fwd.c}","${x.fwd.d}",${x.fwd.v},0\n`;
+        });
+
+        unmatchedGlobal.bank.forEach(x => {
+            csv += `UNMATCH_BANK,"${x.c}","${x.d}",${x.v},-,-,0,${x.v}\n`;
+        });
+
+        unmatchedGlobal.fwd.forEach(x => {
+            csv += `UNMATCH_FWD,-,-,0,"${x.c}","${x.d}",${x.v},${-x.v}\n`;
+        });
+
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        link.setAttribute("href", url);
+        link.setAttribute("download", "reconciliation_report.csv");
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    function resetAll() {
+        document.getElementById('masterPaste').value = "";
+        matchedGlobal = [];
+        unmatchedGlobal = { bank: [], fwd: [] };
+        renderAll();
+    }
+</script>
+</body>
+</html>
